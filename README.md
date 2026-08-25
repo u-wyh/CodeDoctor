@@ -20,6 +20,40 @@ CodeDoctor is an **LLM-based Automated Program Repair Framework** for C/C++ prog
 
 构建专用镜像后即可运行 Docker smoke；不需要数据库、前后端服务或 LLM credential。
 
+## Quick Demo
+
+通用单程序入口接收一个 C/C++ 源文件和一组 provided tests，依次执行 baseline testing、FL-v1、runtime evidence、DeepSeek repair、patch validation 和 sanitizer validation：
+
+```bash
+export DEEPSEEK_API_KEY='...'
+python3 -m codedoctor repair \
+  examples/repair_demo/main.cpp \
+  examples/repair_demo/tests
+```
+
+测试目录按相同文件名前缀配对，缺少任意一侧都会明确报错：
+
+```text
+tests/
+├── 01.in
+├── 01.out
+├── 02.in
+└── 02.out
+```
+
+`*.in` 是 stdin，`*.out` 是 expected stdout。生成内容保存在 `.codedoctor/original.cpp`、`.codedoctor/patched.cpp` 和 `.codedoctor/repair.json`，原始源码不会被覆盖。机器调用可追加 `--json`。
+
+没有 credential 时，CLI 会停止在 repair step，并提示设置 `DEEPSEEK_API_KEY`。以下确定性 offline smoke 使用已有 `FakeRepairModel`，只用于检查完整工程流程，不会访问网络，也不构成 LLM repair 结果：
+
+```bash
+python3 -m codedoctor repair \
+  examples/repair_demo/main.cpp \
+  examples/repair_demo/tests \
+  --fake-response examples/repair_demo/fake_response.cpp
+```
+
+成功结果严格表述为 `VALIDATED ON PROVIDED TESTS`，并明确提示这不证明语义正确性。通用 CLI 只是 frozen research pipeline 之上的 orchestration/adapter 展示层，不属于 Phase 7-9 的正式实验结果，也不会读取或覆盖 frozen experiment artifacts。
+
 ## 最终实验结果
 
 - [Final Research Summary](benchmark/reports/final_research_summary.md)

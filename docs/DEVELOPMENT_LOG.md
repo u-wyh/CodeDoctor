@@ -3091,3 +3091,93 @@ git diff --check
 - 提交 `fix: harden frozen artifact reproduction guards` 并推送 `origin/main`。
 - 论文提交时同步提供版本化 external artifact package 及其 hash manifest，使 artifact-assisted reproduction 可按 README 完成。
 - 本轮后停止，不进入 Phase 10，不新增研究模块。
+
+## 2026-08-25 - Generic Single-Program Repair CLI
+
+### 1. 日期和阶段
+
+- 日期：2026-08-25。
+- 阶段：冻结 research pipeline 之上的通用单程序工程展示层；不是新实验 Phase。
+- 起始 commit：`459df93bde205999674c45f7c3cb3a6b08192cec`。
+- 本轮 real LLM calls=`0`，API cost=`$0`；没有读取 credential，没有重跑正式实验。
+
+### 2. 本次目标
+
+- 支持 `python3 -m codedoctor repair main.cpp tests/`。
+- 对任意单文件 C/C++ 程序串联 provided tests、Runner/Docker、FL-v1、runtime evidence、DeepSeek repair、patch validation 和 sanitizer。
+- 提供清晰 terminal output、`--json` 和不覆盖用户源码的 `.codedoctor/` artifacts。
+- 保持 Phase 4-9 protocols、results、metadata、hashes 和 frozen artifacts 不变。
+
+### 3. 实际完成内容
+
+- 新增 `codedoctor` package 及 `repair` subcommand，默认使用 Docker backend 和已有 DeepSeek provider。
+- 实现严格 `*.in`/`*.out` 前缀配对、自然排序、C/C++ compiler 选择，baseline verdict 及 expected/actual 展示。
+- 新增 generic gcov adapter，收集 line/branch coverage 后直接交给已有 `CoverageMatrix + localize()` FL-v1 pipeline；无 passing test 或无可靠分数时不伪造排名。
+- 直接复用 `RepairContext`、冻结 Group C prompt renderer、`DeepSeekProvider`、`FakeRepairModel` 和 `extract_source`；展示运行不写入实验 artifact store。
+- runtime error 会使用已有 sanitizer analyzer 收集 bounded category/summary，不保存 raw report 或 reasoning。
+- patch 重新编译、执行全部 provided tests 并运行 sanitizer；成功术语严格为 `VALIDATED ON PROVIDED TESTS` 且明示不证明 semantic correctness。
+- 保存 `.codedoctor/original.<ext>`、`patched.<ext>` 和 `repair.json`，检查 artifact target 不得与用户源码相同，并将 workspace 加入 `.gitignore`。
+- 增加加法 demo 与 deterministic offline fake response；README 明确区分真实 DeepSeek demo 和无网络 engineering smoke。
+
+### 4. 新增、修改和删除的文件
+
+- 新增：`codedoctor/__init__.py`、`codedoctor/__main__.py`、`codedoctor/cli.py`。
+- 新增：`codedoctor/models.py`、`codedoctor/test_suite.py`、`codedoctor/fault_localization.py`。
+- 新增：`codedoctor/repair_service.py`、`codedoctor/report.py`、`codedoctor/workspace.py`。
+- 新增：`codedoctor/tests/__init__.py`、`codedoctor/tests/test_repair_cli.py`。
+- 新增：`examples/repair_demo/main.cpp`、`fake_response.cpp` 和 3 组 paired tests。
+- 修改：`.gitignore`、`README.md`、`docs/DEVELOPMENT_LOG.md`。
+- 删除：无。
+- 未修改：`repair/`、`fault_localization/`、`validation_phase9/`、frozen metadata/results/reports/final tables。
+
+### 5. 执行过的重要命令
+
+```text
+python3 -m compileall -q codedoctor
+python3 -m unittest codedoctor.tests.test_repair_cli -v
+python3 -m unittest discover -s codedoctor/tests -v
+python3 -m codedoctor repair examples/repair_demo/main.cpp examples/repair_demo/tests --backend local --skip-sanitizer --fake-response examples/repair_demo/fake_response.cpp --workspace /tmp/codedoctor-demo-artifacts
+python3 -m codedoctor repair examples/repair_demo/main.cpp examples/repair_demo/tests --fake-response examples/repair_demo/fake_response.cpp --workspace /tmp/codedoctor-final-demo
+python3 - <<'PY'  # mixed PASS/FAIL Docker FL-v1 smoke
+python3 - <<'PY'  # C sanitizer Docker smoke
+g++ -std=c++17 -Wall -Wextra -pedantic examples/repair_demo/main.cpp -o /tmp/codedoctor-repair-demo-check
+for suite in sandbox benchmark fault_localization repair repair_phase8 validation_phase9 final_consolidation codedoctor; do python3 -m unittest discover -s "$suite/tests" -p 'test*.py' -q; done
+git diff --exit-code HEAD -- benchmark/metadata benchmark/results benchmark/reports repair fault_localization validation_phase9
+git diff --cached --check
+```
+
+### 6. 实际测试结果
+
+- 新增 CLI/service tests：`13/13 PASS`。
+- 覆盖：正确程序、C 源码、wrong answer、compile error、runtime error、timeout、pairing error、fake provider、patch compile failure、patch validation success、runtime sanitizer evidence、credential unavailable、JSON output 和原始源码不覆盖。
+- 最终完整 regression：sandbox `29/29`、benchmark `14/14`、fault localization `36/36`、repair `48/48`、Phase 8 `28/28`、Phase 9 `19/19`、final consolidation `7/7`、codedoctor `13/13`，合计 `194/194 PASS`。
+- Docker offline demo：baseline `0/3`，patch validation `3/3 PASS`，sanitizer `PASS`，result=`VALIDATED ON PROVIDED TESTS`，exit code=`0`。
+- Demo 三个 tests 全部失败，FL-v1 正确输出 no reliable location；临时 mixed PASS/FAIL smoke 成功返回真实 FL-v1 Top-3，首两个 score=`0.707107`。
+- C sanitizer Docker smoke：`pass 1 0`；demo source `-Wall -Wextra -pedantic` 无 warning。
+- Secret scan=`PASS`；LLM API calls=`0`。
+- Frozen path audit=`PASS`：冻结 experimental code、metadata、results 和 reports 无 diff。
+
+### 7. 遇到的问题
+
+- 初版测试 helper 命名为 `tests()`，被 `unittest` 误当作测试方法收集，导致 11 个实际用例通过但 suite 额外报 1 error。
+- Demo 按题设置的三个正数加法 oracle 对减法 buggy source 全部失败，没有 passing coverage，因此 FL-v1 无法给出可靠排名。
+- 提交前审查发现 C source 的 baseline 已切换 `gcc -std=c11`，但 sanitizer adapter 还沿用默认 C++ compiler config。
+
+### 8. 问题的解决方式
+
+- 将 test helper 改名为 `make_tests()`，重跑后 suite 全部通过。
+- 保留 demo 要求的三组输入，不伪造 FL 结果；额外使用一个临时 passing case 验证 generic gcov/FL-v1 实际可用。
+- sanitizer 进入 analyzer 前复用 `config_for_source()`，并以真实 Docker C source smoke 验证修复。
+
+### 9. 当前已知不足
+
+- Generic CLI 只能对 provided tests 做 validation，没有 reference program 或 differential oracle，不能声称 strongly validated 或 correct。
+- FL-v1 需要至少一个 passing 和一个 failing test 才能产生可靠的对比谱；全失败测试集会明确降级。
+- 默认 DeepSeek 路径需要用户自行提供 `DEEPSEEK_API_KEY`；本轮只使用 deterministic fake response，没有验证新的真实 provider 调用。
+- 当前 Runner 会为每个 provided test 重新编译单文件，优先保持与现有 sandbox API 一致，小型 demo 可用但大测试集不是最优。
+
+### 10. 下一步计划
+
+- 提交 `feat: add generic single-program repair CLI` 并推送 `origin/main`。
+- 论文展示时使用 README Quick Demo，并保持 `validated != strongly validated != correct` 术语边界。
+- 不将该 CLI 的 fake/real demonstration 运行纳入 Phase 7-9 正式实验指标。
