@@ -72,6 +72,18 @@ class GenericRepairTests(unittest.TestCase):
             sanitizer=clean_sanitizer,
         )
 
+    def test_natural_order_handles_numeric_suffixes_and_literal_unicode(self) -> None:
+        tests = self.make_tests({
+            "case2": ("", ""),
+            "case²": ("", ""),
+            "case02": ("", ""),
+            "case10": ("", ""),
+        })
+        self.assertEqual(
+            ["case02", "case2", "case10", "case²"],
+            [test.test_id for test in tests],
+        )
+
     def test_correct_program_starts_no_repair(self) -> None:
         source = self.source(
             "#include <iostream>\nint main(){std::cout << \"ok\\n\";}\n"
