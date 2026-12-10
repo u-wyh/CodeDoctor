@@ -2,6 +2,16 @@
 
 仓库中的命令示例以仓库根目录为工作目录。返回 [项目首页](../README.md)。
 
+## 真实模型后端
+
+配置 `DEEPSEEK_API_KEY` 后，从仓库根目录运行：
+
+```bash
+python3 -m codedoctor repair examples/repair_demo/main.cpp examples/repair_demo/tests
+```
+
+默认使用 Docker 沙箱。构建镜像和验证模式见下方章节。
+
 ## Fresh Clone 轻量复现
 
 复现分为两级。**Metadata-only reproduction** 只读取 tracked metadata 和小型 fixtures，不重新运行 Phase 6-9 正式实验，也不会发起 LLM 调用：
