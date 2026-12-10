@@ -17,11 +17,10 @@ class TestSuiteError(ValueError):
 Runner = Callable[[str | Path, str | Path, RunnerConfig | None], RunnerResult]
 
 
-def _natural_key(value: str) -> tuple[object, ...]:
-    return tuple(
-        int(part) if part.isdigit() else part.lower()
-        for part in re.split(r"(\d+)", value)
-    )
+def _natural_key(value: str) -> tuple[tuple[str | int, ...], str]:
+    parts = re.split(r"(\d+)", value)
+    return tuple(int(part) if index % 2 else part.lower()
+                 for index, part in enumerate(parts)), value
 
 
 def load_test_suite(directory: str | Path) -> tuple[TestCase, ...]:
@@ -69,7 +68,8 @@ def _outcome(test: TestCase, result: RunnerResult) -> TestOutcome:
     run = result.run
     actual = run.stdout if run is not None else ""
     if result.status is RunnerStatus.SUCCESS:
-        passed = actual == test.expected_stdout
+        # Expected files use universal newline reading; Windows stdout uses CRLF.
+        passed = actual.replace("\r\n", "\n") == test.expected_stdout
         verdict = "PASS" if passed else "WRONG_ANSWER"
     elif result.status is RunnerStatus.TIME_LIMIT_EXCEEDED:
         passed, verdict = False, "TIME_LIMIT_EXCEEDED"

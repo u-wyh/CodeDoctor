@@ -12,6 +12,7 @@ from unittest.mock import patch
 from repair.models import ModelParameters
 from repair.provider import FakeRepairModel
 from sandbox.runner import RunnerConfig
+from sandbox.runner.models import CompileResult, RunResult, RunnerResult, RunnerStatus
 
 from codedoctor.models import LocalizationResult, SanitizerSummary
 from codedoctor.repair_service import RepairService
@@ -72,6 +73,18 @@ class GenericRepairTests(unittest.TestCase):
             sanitizer=clean_sanitizer,
         )
 
+    def test_natural_order_handles_numeric_suffixes_and_literal_unicode(self) -> None:
+        tests = self.make_tests({
+            "case2": ("", ""),
+            "case²": ("", ""),
+            "case02": ("", ""),
+            "case10": ("", ""),
+        })
+        self.assertEqual(
+            ["case02", "case2", "case10", "case²"],
+            [test.test_id for test in tests],
+        )
+
     def test_correct_program_starts_no_repair(self) -> None:
         source = self.source(
             "#include <iostream>\nint main(){std::cout << \"ok\\n\";}\n"
@@ -84,6 +97,26 @@ class GenericRepairTests(unittest.TestCase):
         self.assertTrue(evaluate_program(source, tests, LOCAL_CONFIG).success)
         self.assertEqual("no_repair_needed", result.status)
         self.assertEqual(0, model.calls)
+
+    def test_platform_line_endings_do_not_trigger_repair(self) -> None:
+        source = self.source("int main() {}\n")
+        tests = self.make_tests({"01": ("", "first\nsecond\n")})
+
+        for stdout, expected_verdict in (
+            ("first\r\nsecond\r\n", "PASS"),
+            ("first \r\nsecond\r\n", "WRONG_ANSWER"),
+        ):
+            with self.subTest(stdout=stdout):
+                runner_result = RunnerResult(
+                    RunnerStatus.SUCCESS,
+                    CompileResult(True, 0, "", "", 0),
+                    RunResult(True, 0, stdout, "", 0, False),
+                )
+                result = evaluate_program(
+                    source, tests, LOCAL_CONFIG, runner=lambda *_args: runner_result
+                )
+                self.assertEqual(expected_verdict, result.tests[0].verdict)
+                self.assertEqual(stdout, result.tests[0].actual_stdout)
 
     def test_wrong_answer_program(self) -> None:
         source = self.source(
