@@ -68,7 +68,8 @@ def _outcome(test: TestCase, result: RunnerResult) -> TestOutcome:
     run = result.run
     actual = run.stdout if run is not None else ""
     if result.status is RunnerStatus.SUCCESS:
-        passed = actual == test.expected_stdout
+        # Expected files use universal newline reading; Windows stdout uses CRLF.
+        passed = actual.replace("\r\n", "\n") == test.expected_stdout
         verdict = "PASS" if passed else "WRONG_ANSWER"
     elif result.status is RunnerStatus.TIME_LIMIT_EXCEEDED:
         passed, verdict = False, "TIME_LIMIT_EXCEEDED"
